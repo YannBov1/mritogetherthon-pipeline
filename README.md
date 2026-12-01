@@ -1,4 +1,4 @@
-# Diffusion EPI simulation and reconstruction
+# DAY 2 TEAM 8: Diffusion EPI simulation and reconstruction
 
 This project uses KomaMRI to simulate a diffusion-weighted spin-echo EPI sequence generated with Pulseq on Day 1. We reconstructed the flow-only placenta simulations at two b-values, examined the effect of a simulated readout timing error, and corrected the resulting EPI ghost using navigator echoes.
 
