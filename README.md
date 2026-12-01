@@ -33,8 +33,7 @@ For each slice, the sequence includes three unencoded navigator readouts with po
 
 The navigator fit uses preliminary **linear interpolation on the full readout**, including ramp samples. The imaging-echo interpolation described below uses a Kaiser–Bessel kernel. For slice 2, the fitted slope was approximately 9.810 rad/FOV, with a weighted phase residual RMSE of 0.0129 rad over 80 points.
 
-<img width="2560" height="640" alt="image" src="https://github.com/user-attachments/assets/d3c94532-93bf-41fb-baf1-5dca5ec2b272" />
-
+<img width="1760" height="560" alt="image" src="https://github.com/user-attachments/assets/16878dea-fdcc-4a45-9d45-dc65e7a84844" />
 
 The right-hand panel shows measured phase minus fitted phase. The fit describes the opposing-readout phase difference as a straight line; it is a practical approximation to the timing mismatch, **not a direct estimate of the physical delay in microseconds**. It does not explicitly model the time-varying trajectory displacement on the ramps. The navigators occur before refocusing, so we checked the correction sign against this simulation; it should be validated for other sequences or data.
 
@@ -70,8 +69,7 @@ These plots compare **signal magnitude**, not signal-to-noise ratio (SNR). A qua
 
 The middle columns compare the same delayed flow-only signal reconstructed with the original trajectory, before and after applying the b=0 navigator fit. The first column is the original-signal reference; the final column applies POCS to the navigator-corrected data. The half-field-of-view ghost is clearly reduced by the navigator correction in both b-value images.
 
-<img width="2560" height="640" alt="image" src="https://github.com/user-attachments/assets/6ab1d773-4521-4006-8d0e-d9604cdcd31c" />
-
+<img width="2400" height="960" alt="image" src="https://github.com/user-attachments/assets/bf3115b3-510d-416a-a88f-03fbc9c83d34" />
 
 The reference is useful for visual comparison but is not exact ground truth for the delayed signal: changing sampling times can also affect motion-dependent signal. The correction shown here uses the navigator fit, not the delayed sequence's stored trajectory.
 
