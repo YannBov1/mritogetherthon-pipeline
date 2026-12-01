@@ -1,3 +1,28 @@
+# DAY 1 TEAM 8: Diffusion EPI sequence
+
+Today we implemented the Diffusion EPI sequence using pulseq.
+Simulation
+Milestone 1: b=0, ramp_sampling = 30%
+<img width="2000" height="500" alt="image" src="https://github.com/user-attachments/assets/846786ac-ad1a-4be8-8af0-f42b391b392a" />
+ 
+Milestone 4 with b=500:
+ 
+GRADIENT_DELAY = 0.0          # in SECONDS: e.g. 3e-6 = a 3 us gradient delay
+B0_SCALE = 1.0                # off-resonance of the phantom: 0 = none, 1 = realistic, 3 = strong -> distortions
+ <img width="2000" height="500" alt="image" src="https://github.com/user-attachments/assets/960e555d-b4b5-4e9f-894c-5373fe682ed0" />
+
+
+ 
+GRADIENT_DELAY = 3e-6
+B0_SCALE = 1.0                # off-resonance of the phantom: 0 = none, 1 = realistic, 3 = strong -> distortions
+  <img width="2000" height="500" alt="image" src="https://github.com/user-attachments/assets/04e47a76-7618-47ae-a18c-ceb08adf1e62" />
+
+GRADIENT_DELAY = 3e-6
+B0_SCALE = 3.0                # off-resonance of the phantom: 0 = none, 1 = realistic, 3 = strong -> distortions
+ 
+ <img width="2000" height="500" alt="image" src="https://github.com/user-attachments/assets/62b5f1c6-2a1a-415d-9bd5-6a770f952efe" />
+
+
 # DAY 2 TEAM 8: Diffusion EPI simulation and reconstruction
 
 This project uses KomaMRI to simulate a diffusion-weighted spin-echo EPI sequence generated with Pulseq on Day 1. We reconstructed the flow-only placenta simulations at two b-values, examined the effect of a simulated readout timing error, and corrected the resulting EPI ghost using navigator echoes.
