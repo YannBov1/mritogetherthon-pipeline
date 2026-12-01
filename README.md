@@ -79,3 +79,22 @@ To measure a team's pipeline: *Actions → Profile → Run workflow*, with the
 number of its pull request. It runs `run_pipeline.sh` in the environment, on the
 same kind of GitHub runner for every team, and reports its exit status, wall
 time and peak memory in the run's summary.
+
+## Day 1:
+Simulation
+#### Milestone 1: b=0, ramp_sampling = 30%
+<img width="2000" height="500" alt="image" src="https://github.com/user-attachments/assets/98007965-10ac-40b7-8831-131a625c2f43" />
+
+#### Milestone 4 with b=500:
+**GRADIENT_DELAY = 0.0          # in SECONDS: e.g. 3e-6 = a 3 us gradient delay**
+**B0_SCALE = 1.0                # off-resonance of the phantom: 0 = none, 1 = realistic, 3 = strong -> distortions**
+<img width="2000" height="500" alt="image" src="https://github.com/user-attachments/assets/8d1169bd-721f-47c3-9739-78e016d756e0" />
+
+**GRADIENT_DELAY = 3e-6**
+**B0_SCALE = 1.0                # off-resonance of the phantom: 0 = none, 1 = realistic, 3 = strong -> distortions**
+<img width="2000" height="500" alt="image" src="https://github.com/user-attachments/assets/53775113-7c11-4c81-8d6e-b554e81d8800" />
+
+**GRADIENT_DELAY = 3e-6**
+**B0_SCALE = 3.0                # off-resonance of the phantom: 0 = none, 1 = realistic, 3 = strong -> distortions**
+<img width="2000" height="500" alt="image" src="https://github.com/user-attachments/assets/3d7c4173-d22b-4c0f-916e-35e9460ae139" />
+
