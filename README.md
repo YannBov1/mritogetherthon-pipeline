@@ -33,7 +33,8 @@ For each slice, the sequence includes three unencoded navigator readouts with po
 
 The navigator fit uses preliminary **linear interpolation on the full readout**, including ramp samples. The imaging-echo interpolation described below uses a Kaiser–Bessel kernel. For slice 2, the fitted slope was approximately 9.810 rad/FOV, with a weighted phase residual RMSE of 0.0129 rad over 80 points.
 
-![Navigator phase fit and residuals](slice2_navigator_only_fit.png)
+<img width="2560" height="640" alt="image" src="https://github.com/user-attachments/assets/d3c94532-93bf-41fb-baf1-5dca5ec2b272" />
+
 
 The right-hand panel shows measured phase minus fitted phase. The fit describes the opposing-readout phase difference as a straight line; it is a practical approximation to the timing mismatch, **not a direct estimate of the physical delay in microseconds**. It does not explicitly model the time-varying trajectory displacement on the ramps. The navigators occur before refocusing, so we checked the correction sign against this simulation; it should be validated for other sequences or data.
 
@@ -58,7 +59,8 @@ The phase estimate is obtained independently for each volume. POCS addresses the
 
 We reconstructed the two **original, non-delayed flow-only** files, `raw_2_flowonly.mrd` (b=0) and `raw_1_flowonly.mrd` (b=500), with the same interpolation, POCS and display scale. The figure shows both magnitude images, the voxelwise b=500/b=0 magnitude ratio, and the mean signal in an example ROI.
 
-![Flow-only images and signal attenuation](slice2_flow_signal_attenuation.png)
+<img width="2560" height="640" alt="image" src="https://github.com/user-attachments/assets/ddab810c-00fa-4d67-96bc-84cf83adeefc" />
+
 
 In the illustrated slice 2 ROI, the b=500 mean magnitude is **0.607 times** the b=0 value, a reduction of about **39%**. The ROI is an example and has not been verified against a high-flow or IVS map. The notebook exposes its pixel bounds as `ROI`; use the phantom or flow map to choose a known high-flow region before attributing the reduction specifically to maternal flow. Diffusion encoding, flow and reconstruction effects can all contribute to the measured difference.
 
@@ -68,7 +70,8 @@ These plots compare **signal magnitude**, not signal-to-noise ratio (SNR). A qua
 
 The middle columns compare the same delayed flow-only signal reconstructed with the original trajectory, before and after applying the b=0 navigator fit. The first column is the original-signal reference; the final column applies POCS to the navigator-corrected data. The half-field-of-view ghost is clearly reduced by the navigator correction in both b-value images.
 
-![Navigator correction before and after](slice2_navigator_only_comparison.png)
+<img width="2560" height="640" alt="image" src="https://github.com/user-attachments/assets/6ab1d773-4521-4006-8d0e-d9604cdcd31c" />
+
 
 The reference is useful for visual comparison but is not exact ground truth for the delayed signal: changing sampling times can also affect motion-dependent signal. The correction shown here uses the navigator fit, not the delayed sequence's stored trajectory.
 
