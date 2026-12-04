@@ -10,6 +10,7 @@ This is Team 8's solution for the MRI TogetherThon. During the week we implement
 - [D.](#d-epi-reconstruction-and-gradient-delay-correction) EPI reconstruction and gradient-delay correction
 - [E.](#e-motion-correction-and-diffusion-modelling) Motion correction and diffusion modelling
 - [F.](#f-real-data-reconstruction-motion-correction-and-qc) Real-data reconstruction, motion correction and QC
+- [UI.](#user-interface) User Interface
 - [G.](#g-how-to-run-the-pipeline) How to run the pipeline
 
 ## A. Pulseq diffusion spin-echo EPI sequence
@@ -121,6 +122,22 @@ For the placenta scan, the pipeline adapts the [Day 4 QC notebook](day4/qc-segme
 **Figure.** The example shows the automatically generated mask and fitted maps. On 102 volumes, QC flagged 24; the mask's optional post-hoc expert comparison gave Dice 0.693 and HD95 16.49 mm. The mask and maps are exploratory and need review even when the internal stability check passes.
 
 The real placenta data are distributed separately from this repository. An expert mask, when available, is used only for post-hoc evaluation, not to construct the automated mask or fit its maps. Further details and intermediate plots are saved in each pipeline run.
+
+## User Interface
+
+The following narrated recordings demonstrate the notebook interfaces. Click a preview to open the video on GitHub.
+
+### Sequence configuration
+
+[![Sequence configuration UI video](videos/sequence_ui_preview.png)](videos/sequence_ui.mp4)
+
+The sequence compiler UI exposes the geometry, diffusion, timing and fat-preparation settings. Open it from the [Day 1 compiler notebook](day1/pulseq/notebooks/solution.ipynb).
+
+### Mask feature selection
+
+[![Mask feature selection UI video](videos/mask_ui_preview.png)](videos/mask_ui.mp4)
+
+The mask interface lets the user draw contours across slices and use the selected values to define feature ranges. It is in the [Day 4 QC and segmentation notebook](day4/qc-segmentation/qc_segmentation.ipynb).
 
 ## G. How to run the pipeline
 
