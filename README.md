@@ -129,13 +129,16 @@ The following narrated recordings demonstrate the notebook interfaces. Click a p
 
 ### Sequence configuration
 
-[![Sequence configuration UI video](videos/sequence_ui_preview.png)](videos/sequence_ui.mp4)
+https://github.com/user-attachments/assets/bac83d64-a913-47a6-a012-3425cf0fc1aa
+
 
 The sequence compiler UI exposes the geometry, diffusion, timing and fat-preparation settings. Open it from the [Day 1 compiler notebook](day1/pulseq/notebooks/solution.ipynb).
 
 ### Mask feature selection
 
-[![Mask feature selection UI video](videos/mask_ui_preview.png)](videos/mask_ui.mp4)
+
+https://github.com/user-attachments/assets/a476c665-19b2-4954-93d3-6a8f9763b798
+
 
 The mask interface lets the user draw contours across slices and use the selected values to define feature ranges. It is in the [Day 4 QC and segmentation notebook](day4/qc-segmentation/qc_segmentation.ipynb).
 
