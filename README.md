@@ -2,17 +2,19 @@
 
 This is Team 8's solution for the MRI TogetherThon. During the week we implemented:
 
-1. **A. Pulseq diffusion spin-echo EPI sequence:** ramp-sampled, slice-selective EPI, with fat preparation, multiple diffusion directions and minimum-TE calculation.
-2. **B. B-value optimisation:** simulated diffusion signals and TADRED selection, evaluated on independent test data.
-3. **C. Phantom simulation:** KomaMRI simulation of the placenta phantom, including a separate synthetic fat-layer experiment.
-4. **D. EPI reconstruction:** navigator-based ghost correction, ramp regridding with Kaiser–Bessel or full sinc, and partial Fourier reconstruction.
-5. **E. Motion correction and diffusion modelling:** phantom motion experiments, diffusion/IVIM modelling and T2*–ADC fitting.
-6. **F. Real-data analysis and QC:** reconstruction of the organiser's brain EPI example and motion correction, segmentation and modelling of a separate placenta scan.
-7. **G. Automated pipeline:** configurable simulation, replay and real-data modes, described at the end of this README.
+## Table of contents
+
+- [A.](#a-pulseq-diffusion-spin-echo-epi-sequence) Pulseq diffusion spin-echo EPI sequence
+- [B.](#b-optimising-b-values) B-value optimisation
+- [C.](#c-phantom-simulation-and-fat-experiment) Phantom simulation and fat experiment
+- [D.](#d-epi-reconstruction-and-gradient-delay-correction) EPI reconstruction and gradient-delay correction
+- [E.](#e-motion-correction-and-diffusion-modelling) Motion correction and diffusion modelling
+- [F.](#f-real-data-reconstruction-motion-correction-and-qc) Real-data reconstruction, motion correction and QC
+- [G.](#how-to-run-the-pipeline) How to run the pipeline
 
 ## A. Pulseq diffusion spin-echo EPI sequence
 
-We extended the workshop's 2D slice-selective spin-echo EPI sequence with ramp sampling, partial Fourier and navigators. The compiler supports multiple diffusion directions, four optional fat preparations—CHESS, SPIR, SPAIR and STIR—and a common minimum TE across the requested encodings. The default automated pipeline uses a fixed TE instead. See the [sequence notebook](day1/pulseq/notebooks/level1_beginner.ipynb) and [compiler guide](day1/pulseq/tools/README_sequence_compiler.md).
+We extended the workshop's 2D slice-selective spin-echo EPI sequence with ramp sampling, partial Fourier and navigators. The compiler supports multiple diffusion directions, four optional fat preparations—CHESS, SPIR, SPAIR and STIR—and a common minimum TE across the requested encodings. The default automated pipeline uses a fixed TE instead. See the [sequence notebook](day1/pulseq/notebooks/level1_beginner.ipynb), [compiler notebook](day1/pulseq/notebooks/solution.ipynb) and [compiler guide](day1/pulseq/tools/README_sequence_compiler.md).
 
 ![Pulseq RF and gradient waveforms for b=500](images/day1_sequence.png)
 
@@ -36,7 +38,7 @@ We trained TADRED on synthetic Rician-noisy monoexponential signals and compared
 
 ## C. Phantom simulation and fat experiment
 
-We simulated the compiled sequences in KomaMRI using the organiser's IVS and outer-tissue phantom, saving complex ISMRMRD raw data. The default pipeline uses the original phantom. For a separate fat-suppression experiment, we added a synthetic layer outside the projected phantom boundary and simulated the same b=0 acquisition with no preparation, CHESS, SPIR, SPAIR and STIR. The layer is illustrative rather than an anatomical maternal-fat segmentation.
+In the [simulation notebook](day2/simulation/day2_dwi_epi_simulation.ipynb), we simulated the compiled sequences in KomaMRI using the organiser's IVS and outer-tissue phantom, saving complex ISMRMRD raw data. The default pipeline uses the original phantom. For a separate fat-suppression experiment, we added a synthetic layer outside the projected phantom boundary and simulated the same b=0 acquisition with no preparation, CHESS, SPIR, SPAIR and STIR. The layer is illustrative rather than an anatomical maternal-fat segmentation.
 
 ![Original phantom and synthetic fat layer](day2/simulation/fat_suppression_study/phantom_interface_geometry.png)
 
@@ -58,7 +60,7 @@ These are L2 norms of complex zero-filled images for one noiseless, single-slice
 
 ## D. EPI reconstruction and gradient-delay correction
 
-For the gradient-delay experiment, we simulated a delayed acquisition but reconstructed its samples using the nominal trajectory. Three b=0 navigators estimate the even–odd phase difference; a weighted linear fit is applied with opposite signs to the two readout polarities. The fit is an approximate phase correction, not a direct measurement of the physical delay.
+In the [reconstruction notebook](day2/reconstruction/day2_dwi_epi_reconstruction.ipynb) and [simulated-data reconstruction script](day2/simulation/ReconstructionSimulatedData.py), we explore EPI reconstruction. For the gradient-delay experiment, we simulated a delayed acquisition but reconstructed its samples using the nominal trajectory. Three b=0 navigators estimate the even–odd phase difference; a weighted linear fit is applied with opposite signs to the two readout polarities. The fit is an approximate phase correction, not a direct measurement of the physical delay.
 
 ![Navigator phase fit and residuals](images/day2_navigator_fit.png)
 
@@ -80,7 +82,7 @@ Ramp-sampled complex data can be interpolated with a compact Kaiser–Bessel ker
 
 ## E. Motion correction and diffusion modelling
 
-The phantom motion notebook combines rigid phase-correlation registration for breathing with TV-L1 optical flow for selected kick frames. Separate Day 3 notebooks denoise and fit monoexponential/IVIM signals and fit a joint T2*–ADC model to the organiser's multi-echo placenta scan. These notebook experiments are distinct from the default single-echo simulated pipeline.
+The [phantom motion notebook](day3/moco-phantom/moco_phantom.ipynb) combines rigid phase-correlation registration for breathing with TV-L1 optical flow for selected kick frames. The [IVIM notebook](day3/ivim-denoise-fit/ivim_denoise_fit.ipynb) denoises and fits diffusion signals, and the [T2*–ADC notebook](day3/process-055T/process_data.ipynb) models the organiser's multi-echo placenta scan. These notebook experiments are distinct from the default single-echo simulated pipeline.
 
 ![Phantom motion-correction errors](images/day3_motion_correction.png)
 
@@ -108,7 +110,7 @@ The `realdata` mode first compiles and simulates the sequence, then processes **
 
 **Figure.** The organiser's b=0 and b=1000 brain data are shown with full-band GRAPPA and with the partial-Fourier exercise. The full-band image is a comparison reference, not ground truth.
 
-For the placenta scan, the pipeline estimates 3D translations within each matching b/TE shell, accepts only bounded shifts that improve a correlation check, and runs DTIPlayground QC, QSIRecon-derived MD, reference-free segmentation and the T2*–ADC fit. It does not correct rotations, non-rigid motion or shifts between different b/TE shells. The input scan was already preprocessed, so the additional translations need inspection.
+For the placenta scan, the pipeline adapts the [Day 4 QC notebook](day4/qc-segmentation/qc_segmentation.ipynb). It estimates 3D translations within each matching b/TE shell, accepts only bounded shifts that improve a correlation check, and runs DTIPlayground QC, QSIRecon-derived MD, reference-free segmentation and the T2*–ADC fit. It does not correct rotations, non-rigid motion or shifts between different b/TE shells. The input scan was already preprocessed, so the additional translations need inspection.
 
 ![Within-shell motion estimates](pipeline/figures/17_real_motion.png)
 
