@@ -122,7 +122,7 @@ For the placenta scan, the pipeline adapts the [Day 4 QC notebook](day4/qc-segme
 
 The real placenta data are distributed separately from this repository. An expert mask, when available, is used only for post-hoc evaluation, not to construct the automated mask or fit its maps. Further details and intermediate plots are saved in each pipeline run.
 
-## How to run the pipeline
+## G. How to run the pipeline
 
 Run the pipeline from the team repository in the TogetherThon environment:
 
