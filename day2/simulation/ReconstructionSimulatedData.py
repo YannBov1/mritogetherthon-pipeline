@@ -22,6 +22,7 @@
 
 # %%
 from pathlib import Path
+import os
 import matplotlib.pyplot as plt
 import numpy as np
 
@@ -33,10 +34,13 @@ DATA = Path('/home/mri/team/day2/simulation')  # workshop Docker paths
 OUT = Path('/tmp/simple_delay_recon')          # set to a mounted folder to persist outputs
 OUT.mkdir(parents=True, exist_ok=True)
 SLICE = 2  # choose a slice label 0–4
+INTERPOLATION = os.environ.get('REGRID_METHOD', 'kaiser')  # 'kaiser' or 'sinc'
+if INTERPOLATION not in ('kaiser', 'sinc'):
+    raise ValueError('REGRID_METHOD must be kaiser or sinc')
 
 # %% [markdown]
 # Fit the baseline navigators
-# The delayed b=0 signal is aligned using the nominal trajectory. Two positive-polarity navigators are averaged and compared with the negative-polarity navigator after a 1D inverse FFT. A weighted linear phase is fitted within the strongest contiguous signal region. The fit uses preliminary linear interpolation on the full readout, including ramps; the imaging reconstruction below uses Kaiser–Bessel interpolation.
+# The delayed b=0 signal is aligned using the nominal trajectory. Two positive-polarity navigators are averaged and compared with the negative-polarity navigator after a 1D inverse FFT. A weighted linear phase is fitted within the strongest contiguous signal region. The fit uses preliminary linear interpolation on the full readout, including ramps; the imaging reconstruction below uses the selected Kaiser–Bessel or full-sinc interpolation.
 
 # %%
 def navigator_fit(original,delayed,slice_id):
@@ -80,7 +84,7 @@ print(f'Navigator fit (applied to imaging): slope={slope:.5f} rad/FOV; offset={o
 
 # %% [markdown] editable=true deletable=true slideshow={"slide_type": ""}
 # Regrid nominal trajectory and apply navigator correction
-# The same original trajectory and common supported kx region are used for each reconstruction. Compact Kaiser–Bessel radial-basis interpolation maps the nonuniform native readout samples to a Cartesian kx grid. The fitted phase is then applied symmetrically to the two readout polarities in readout image space. No delayed-trajectory values are read or used.
+# The same original trajectory and common supported kx region are used for each reconstruction. The selected Kaiser–Bessel or full-sinc interpolation maps the nonuniform native readout samples to a Cartesian kx grid. The fitted phase is then applied symmetrically to the two readout polarities in readout image space. No delayed-trajectory values are read or used.
 
 # %%
 # %% [markdown]
@@ -111,9 +115,9 @@ for r,(index,b) in enumerate(((2,0),(1,500))):
     original=load_mrd(DATA/f'raw_{index}_flowonly.mrd')
     delayed=load_mrd(DATA/'delayed'/f'raw_{index}_flowonly.mrd')
     validate_pair(original,delayed)
-    kr,ref,mask=reconstruct(original,delayed,SLICE,'original')
-    ku,unc,mask_u=reconstruct(original,delayed,SLICE,'delayed')
-    kc,cor,mask_c=reconstruct(original,delayed,SLICE,'delayed',phase_correction=(slope, offset))
+    kr,ref,mask=reconstruct(original,delayed,SLICE,'original',interpolation=INTERPOLATION)
+    ku,unc,mask_u=reconstruct(original,delayed,SLICE,'delayed',interpolation=INTERPOLATION)
+    kc,cor,mask_c=reconstruct(original,delayed,SLICE,'delayed',phase_correction=(slope, offset),interpolation=INTERPOLATION)
     assert np.array_equal(mask,mask_u) and np.array_equal(mask,mask_c)
     p_unc=pocs(ku,mask); p_cor=pocs(kc,mask)
     vmax=np.percentile(np.abs(ref),99.5)
@@ -139,7 +143,7 @@ print('Saved to',OUT)
 # %% [markdown]
 # # STEP 3
 # Compare b=0 and b=500 flow-only signal
-# This cell reconstructs the original (non-delayed) raw_2_flowonly.mrd (b=0) and raw_1_flowonly.mrd (b=500) using their nominal trajectories, the same Kaiser–Bessel interpolation, and optional POCS. Both magnitude images use the same display scale. No navigator correction is applied to these nominal, non-delayed datasets.
+# This cell reconstructs the original (non-delayed) raw_2_flowonly.mrd (b=0) and raw_1_flowonly.mrd (b=500) using their nominal trajectories, the selected interpolation, and optional POCS. Both magnitude images use the same display scale. No navigator correction is applied to these nominal, non-delayed datasets.
 #
 # ROI is an adjustable example, expressed as (x_start, x_stop, y_start, y_stop) in image pixels. It is not verified to be in the IVS or a high-flow region. Replace it using the phantom/flow map or anatomical knowledge before drawing a high-flow conclusion. The ratio is of the ROI mean magnitudes; common b=0 scaling is retained. These are simulated signal magnitudes, not SNR: interpreting SNR also requires a noise estimate. Magnitude ratios in low-signal regions can be unstable.
 
@@ -155,8 +159,8 @@ nominal500 = load_mrd(DATA/'raw_1_flowonly.mrd') # b=500
 if nominal0[1] != nominal500[1]:
     raise ValueError('b=0 and b=500 geometries differ')
 # Pass each dataset as both arguments: use only its own original samples and nominal trajectory.
-k0, zero0, mask0 = reconstruct(nominal0, nominal0, SLICE, signal_mode='original')
-k500, zero500, mask500 = reconstruct(nominal500, nominal500, SLICE, signal_mode='original')
+k0, zero0, mask0 = reconstruct(nominal0, nominal0, SLICE, signal_mode='original',interpolation=INTERPOLATION)
+k500, zero500, mask500 = reconstruct(nominal500, nominal500, SLICE, signal_mode='original',interpolation=INTERPOLATION)
 if not np.array_equal(mask0,mask500):
     raise ValueError('The two acquisitions have different ky sampling')
 im0 = pocs(k0,mask0) if USE_POCS else zero0

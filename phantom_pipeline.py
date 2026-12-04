@@ -157,7 +157,7 @@ def pack_raw(sequence_path, raw_path):
             output_records[start : start + len(imaging)] = imaging
 
 
-def reconstruct_dwi(sequence_path, raw_path, dwi_path, bvals_path):
+def reconstruct_dwi(sequence_path, raw_path, dwi_path, bvals_path, interpolation='kaiser'):
     """Read the packed stage inputs and reconstruct all slices with zero filling."""
     sequence = pp.Sequence()
     sequence.read(str(sequence_path))
@@ -174,7 +174,7 @@ def reconstruct_dwi(sequence_path, raw_path, dwi_path, bvals_path):
         volume = records[counters["repetition"] == index]
         dataset = (volume, geometry, scale)
         for label in range(len(centres)):
-            _, image, mask = reconstruct(dataset, dataset, label, signal_mode="original")
+            _, image, mask = reconstruct(dataset, dataset, label, signal_mode="original", interpolation=interpolation)
             expected = volume["head"]["idx"]
             stored = np.sort(expected["kspace_encode_step_1"][expected["slice"] == label])
             if mask.sum() != expected_lines or not np.array_equal(np.flatnonzero(mask), stored):
@@ -192,7 +192,7 @@ def reconstruct_dwi(sequence_path, raw_path, dwi_path, bvals_path):
     nib.save(image, dwi_path)
 
 
-def analyse(output):
+def analyse(output, interpolation='kaiser'):
     """Fit a two-point directional ADC in voxels with sufficient baseline signal."""
     image = nib.load(output / "dwi.nii.gz")
     bvals = np.loadtxt(output / "bvals", ndmin=1)
@@ -210,6 +210,7 @@ def analyse(output):
     metrics = {
         "input": "saved nominal flow-only KomaMRI simulations",
         "partial_fourier": "zero filling",
+        "interpolation": interpolation,
         "postprocessing": "pass-through for the flow-only baseline",
         "adc_model": "two-point directional ADC",
         "b0_mask_threshold_fraction": 0.05,
@@ -224,7 +225,9 @@ def analyse(output):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output-dir", type=Path, default=TEAM_DIR / "outputs" / "phantom")
-    output = parser.parse_args().output_dir.resolve()
+    parser.add_argument("--interpolation", choices=("kaiser", "sinc"), default="kaiser")
+    args = parser.parse_args()
+    output = args.output_dir.resolve()
     output.mkdir(parents=True, exist_ok=True)
 
     # Publish only after all stages succeed, so a failed calculation leaves any prior outputs intact.
@@ -235,11 +238,11 @@ def main():
         print("Simulation | Packaging the saved KomaMRI volumes", flush=True)
         pack_raw(work / "sequence.seq", work / "raw.mrd")
         print("Reconstruction | Regridding and zero-filling all slices", flush=True)
-        reconstruct_dwi(work / "sequence.seq", work / "raw.mrd", work / "reconstructed_dwi.nii.gz", work / "bvals")
+        reconstruct_dwi(work / "sequence.seq", work / "raw.mrd", work / "reconstructed_dwi.nii.gz", work / "bvals", args.interpolation)
         print("Post-processing | Passing through the flow-only baseline", flush=True)
         shutil.copyfile(work / "reconstructed_dwi.nii.gz", work / "dwi.nii.gz")
         print("Analysis | Fitting directional ADC and writing metrics", flush=True)
-        analyse(work)
+        analyse(work, args.interpolation)
         for artifact in work.iterdir():
             artifact.replace(output / artifact.name)
     print(f"Pipeline outputs written to {output}")

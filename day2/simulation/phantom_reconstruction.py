@@ -80,10 +80,43 @@ def kb_interpolate(x,signal,grid,dx):
     out[valid]=(eval_matrix[valid]@cho_solve(fact,signal))/norm[valid]
     return out
 
+
+_sinc_cache = {}
+def sinc_interpolate(x, signal, grid, dx, rcond=1e-6):
+    """Global sinc-kernel interpolation for nonuniform samples.
+
+    A truncated-SVD pseudoinverse stabilises the dense nonuniform sinc
+    system. All acquired samples contribute; this is not a finite-window
+    sinc or a NUFFT. No values are extrapolated beyond the measured support.
+    """
+    x = np.asarray(x, dtype=float)
+    signal = np.asarray(signal)
+    grid = np.asarray(grid, dtype=float)
+    if x.ndim != 1 or signal.shape != x.shape or len(x) < 2 or dx <= 0:
+        raise ValueError('Expected matching one-dimensional samples and positive spacing')
+    order = np.argsort(x)
+    x, signal = x[order], signal[order]
+    if np.any(np.diff(x) <= 0):
+        raise ValueError('Sinc interpolation requires distinct kx positions')
+    key = (np.round(x/dx, 5).tobytes(), np.round(grid/dx, 5).tobytes(), float(rcond))
+    if key not in _sinc_cache:
+        native, targets = x/dx, grid/dx
+        matrix = np.sinc(native[:, None] - native[None, :])
+        inverse = np.linalg.pinv(matrix, rcond=rcond, hermitian=True)
+        weights = np.sinc(targets[:, None] - native[None, :]) @ inverse
+        norm = weights @ np.ones(len(x))
+        valid = (grid >= x[0]) & (grid <= x[-1]) & (np.abs(norm) > 1e-8)
+        _sinc_cache[key] = weights, norm, valid
+    weights, norm, valid = _sinc_cache[key]
+    out = np.zeros(len(grid), dtype=complex)
+    out[valid] = (weights[valid] @ signal) / norm[valid]
+    return out
+
 def ifft1c(x): return np.fft.fftshift(np.fft.ifft(np.fft.ifftshift(x),norm='ortho'))
 def fft1c(x): return np.fft.fftshift(np.fft.fft(np.fft.ifftshift(x),norm='ortho'))
 
-def reconstruct(original,delayed,slice_id,signal_mode='delayed',phase_correction=None):
+def reconstruct(original,delayed,slice_id,signal_mode='delayed',phase_correction=None,interpolation='kaiser'):
+    if interpolation not in ('kaiser', 'sinc'): raise ValueError('interpolation must be kaiser or sinc')
     orig,geometry,scale=original; delayed_records=delayed[0]
     nx,ny,fx,fy=geometry; grid=(np.arange(nx)-nx//2)/fx
     xx=(np.arange(nx)-nx//2)/nx
@@ -98,7 +131,8 @@ def reconstruct(original,delayed,slice_id,signal_mode='delayed',phase_correction
         if not (0<=row<ny) or mask[row]: raise ValueError(f'Unexpected/duplicate ky row {row}')
         order=np.argsort(tx); x=tx[order]
         if np.any(np.diff(x)<=0): raise ValueError('Nonmonotonic kx')
-        line=kb_interpolate(x,signal[order],grid,1/fx)
+        interpolate = kb_interpolate if interpolation == 'kaiser' else sinc_interpolate
+        line=interpolate(x,signal[order],grid,1/fx)
         if phase_correction is not None:
             slope, offset = phase_correction
             line=fft1c(ifft1c(line)*np.exp(-0.5j*polarity*(slope*xx+offset)))

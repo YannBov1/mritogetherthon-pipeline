@@ -11,7 +11,7 @@ matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 import pypulseq as pp
 from scipy import ndimage
-from recon import read_mrd, regrid, interpolate_kb, ifft2c
+from recon import read_mrd, regrid, interpolate_kb, sinc_interpolate, ifft2c
 
 p = argparse.ArgumentParser()
 p.add_argument('run', type=Path, help='Completed pipeline output directory')
@@ -19,7 +19,9 @@ a = p.parse_args()
 r = a.run.resolve()
 enc = json.loads((r/'02_sequence/pipeline_manifest.json').read_text())['encodings']
 opt = json.loads((r/'01_optimisation/optimisation.json').read_text())
-imgs = np.load(r/'03_reconstruction/images.npz')['images']
+reconstruction = np.load(r/'03_reconstruction/images.npz')
+imgs = reconstruction['images']
+interpolation = str(reconstruction['interpolation']) if 'interpolation' in reconstruction else 'kaiser'
 model = np.load(r/'04_model/adc_model.npz')
 metrics = json.loads((r/'05_analysis/metrics.json').read_text())
 config = json.loads((r/'02_sequence/config_used.json').read_text())
@@ -77,14 +79,15 @@ geometry,lines = read_mrd(r/'03_raw'/f"raw_{enc[idxh]['index']:03d}.mrd")
 nx,ny,fx,fy=geometry
 line=min(lines,key=lambda item: abs(np.mean(item[0][:,1])))
 traj,signal=line; grid=(np.arange(nx)-nx//2)/fx
-uniform=interpolate_kb(traj[:,0],signal,grid,1/fx)
-k,ky_mask=regrid(geometry,lines); zero=ifft2c(k); pocs_image=imgs[:,:,idxh]
+interpolate = interpolate_kb if interpolation == 'kaiser' else sinc_interpolate
+uniform=interpolate(traj[:,0],signal,grid,1/fx)
+k,ky_mask=regrid(geometry,lines,interpolation=interpolation); zero=ifft2c(k); pocs_image=imgs[:,:,idxh]
 fig,axs=plt.subplots(2,2,figsize=(12,8),constrained_layout=True)
 for t,_ in lines: axs[0,0].plot(t[:,0],t[:,1],'.',ms=.6,alpha=.5)
 axs[0,0].set(xlabel='kx (cycles/m)',ylabel='ky (cycles/m)',title='Acquired imaging trajectories')
 axs[0,1].plot(traj[:,0],'.-',ms=2);axs[0,1].set(xlabel='Sample index',ylabel='kx (cycles/m)',title='One readout: nonuniform kx positions')
 axs[1,0].plot(abs(signal));axs[1,0].set(xlabel='Sample index',ylabel='Signal magnitude',title='Same raw imaging readout')
-axs[1,1].scatter(traj[:,0],signal.real,s=12,alpha=.55,label='Raw real samples');axs[1,1].plot(grid,uniform.real,lw=1,label='KB-interpolated real signal')
+axs[1,1].scatter(traj[:,0],signal.real,s=12,alpha=.55,label='Raw real samples');axs[1,1].plot(grid,uniform.real,lw=1,label=f'{interpolation} interpolated real signal')
 axs[1,1].set(xlabel='kx (cycles/m)',ylabel='Real signal',title='Ramp-sampling interpolation');axs[1,1].legend(fontsize=8)
 fig.suptitle(f"Raw and regridded data; b={enc[idxh]['b_s_mm2']:g} s/mm²")
 fig.savefig(r/'03_reconstruction/raw_and_regridding.png',dpi=150);plt.close(fig)

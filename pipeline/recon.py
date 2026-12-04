@@ -1,5 +1,8 @@
 """Compare matched KomaMRI fat-saturation simulations (research use)."""
 from pathlib import Path
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "day2" / "simulation"))
+from phantom_reconstruction import sinc_interpolate
 import json, os
 import h5py
 import numpy as np
@@ -76,7 +79,9 @@ def ifft2c(k):
     return np.fft.fftshift(np.fft.ifft2(np.fft.ifftshift(k),norm='ortho'))
 
 
-def regrid(geometry, lines):
+def regrid(geometry, lines, interpolation='kaiser'):
+    if interpolation not in ('kaiser', 'sinc'):
+        raise ValueError('interpolation must be kaiser or sinc')
     nx,ny,fx,fy = geometry
     grid = (np.arange(nx)-nx//2)/fx
     k = np.zeros((nx,ny),complex)
@@ -85,7 +90,8 @@ def regrid(geometry, lines):
         row = int(np.rint(np.mean(traj[:,1])*fy))+ny//2
         if not 0 <= row < ny or mask[row]:
             raise ValueError(f'Unexpected or duplicate ky row {row}')
-        k[:,row] = interpolate_kb(traj[:,0],signal,grid,1/fx)
+        interpolate = interpolate_kb if interpolation == 'kaiser' else sinc_interpolate
+        k[:,row] = interpolate(traj[:,0],signal,grid,1/fx)
         mask[row] = True
     return k,mask
 

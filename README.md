@@ -80,7 +80,7 @@ subset gave lower held-out ADC RMSE (**0.139 versus 0.214 × 10⁻³ mm²/s**).
 
 ![Candidate b-values and held-out ADC error for full, TADRED, evenly spaced and random protocols](images/day1_bvalue_optimisation.png)
 
-### Bonus · Sequence timing and smaller protocols
+### Bonus · Sequence extensions and protocol optimisation
 
 The [sequence notebook](day1/pulseq/notebooks/level1_beginner.ipynb)
 now measures minimum TE on the hardware raster and checks each candidate with
@@ -92,6 +92,46 @@ In the synthetic b-value study at SNR 30 with known baseline amplitude,
 TADRED's ADC RMSE decreased from **0.131** with two measurements to **0.072**
 with eight, in units of 10⁻³ mm²/s. The IVIM objective selected a lower
 minimum b-value than the ADC objective.
+
+#### Fat-suppression preparations
+
+We repeated the KomaMRI raw-data simulation using **no preparation, CHESS, SPIR, SPAIR and STIR**. The existing IVS and outer phantom spins have zero off-resonance, so for a controlled fat-suppression test we added a synthetic layer up to 4 mm outside their projected boundary. This is an illustrative geometric layer, not an anatomical maternal-fat segmentation. The original phantom and the boundary-fat phantom were each simulated with all five methods, producing ten raw datasets.
+
+![Original phantom outline and synthetic fat layer](day2/simulation/fat_suppression_study/phantom_interface_geometry.png)
+
+The experiment uses 1.5 T, a single slice, b=0, TE = 47 ms and TR = 8 s. The SPIR, SPAIR and STIR inversion time is 243 ms (inversion center to imaging-excitation center), chosen for the synthetic fat T1 of 350 ms. Fat has a single −220.33 Hz resonance and 32 samples through the slice; motion and noise are absent and B0/B1 are spatially uniform. These assumptions make this a **demonstration**, not a clinical comparison.
+
+![Simulated EPI magnitude images for all fat-suppression methods](day2/simulation/fat_suppression_study/all_methods_reconstruction.png)
+
+All image panels use the same display window. The added boundary signal is displaced by EPI chemical shift, so it does not appear at exactly the physical boundary. Images were reconstructed with the same Kaiser–Bessel radial-basis interpolation and 24 POCS iterations.
+
+To measure the added fat, we subtract the original-phantom **complex zero-filled image** from the boundary-fat image for each method, before POCS and magnitude calculation. The table gives its L2 norm relative to the no-preparation result. The final column is the original phantom's complex-image norm relative to no preparation. Neither column is SNR or an ROI mean.
+
+| Preparation | Pulse / expected selectivity | Fat signal ratio | Original-phantom signal ratio |
+|---|---|---:|---:|
+| None | No fat preparation | 1.000 | 1.000 |
+| CHESS | Fat-frequency Gaussian 90° saturation and spoiler | 0.064 | 0.999 |
+| SPIR | Fat-frequency Gaussian inversion, spoiler and TI | 0.020 | 0.996 |
+| SPAIR | Fat-frequency adiabatic inversion with a frequency sweep, spoiler and TI | 0.085 | 0.991 |
+| STIR | Slice-selective broadband inversion of fat **and water**, spoiler and TI | 0.142 | 0.722 |
+
+These numbers are specific to the selected pulses, TI, T1 values and noiseless phantom; they do **not** establish a clinical ranking. STIR reduces the original phantom signal as well as fat because its inversion is not chemically selective.
+
+![Isolated added-fat component across methods](day2/simulation/fat_suppression_study/all_methods_fat_component.png)
+
+##### RF pulse shapes and spectral response
+
+![Actual exported preparation RF waveforms](day2/simulation/fat_suppression_study/fat_methods_rf_profiles.png)
+
+The top row shows each exported RF waveform's real baseband component and amplitude envelope. The bottom row shows its carrier offset, or the SPAIR adiabatic frequency sweep. The STIR pulse also has a slice-select gradient, which is not shown in this RF-only figure.
+
+![Simulated pre-excitation frequency response](day2/simulation/fat_suppression_study/fat_methods_spectral_response.png)
+
+The curves show idealized longitudinal magnetization immediately before imaging excitation, as a function of spin frequency at the slice center. Orange and blue curves use T1 = 350 and 1510 ms **at every frequency**; the dotted vertical lines mark nominal fat and water. STIR's curve is position dependent because its inversion is slice selective. These curves do not test B0/B1 heterogeneity, a multi-peak fat spectrum, or multislice steady state.
+
+**RF limitation:** the simulated STIR inversion pulse peaks at approximately 15.6 µT, above the 10 µT B1 value listed in KomaMRI's default `Scanner()` hardware limits. The simulation and Pulseq timing check do not establish scanner feasibility. RF peak/SAR, gradients/PNS, preparation profiles and multislice interactions need scanner-specific validation.
+
+The [study folder](day2/simulation/fat_suppression_study/) contains all ten ISMRMRD raw files, exact `.seq` files, complex reconstructions, plots, metrics, and scripts; its [README](day2/simulation/fat_suppression_study/README.md) explains how to reproduce the experiment. It does not modify the original phantom files.
 
 ## Day 2 · Diffusion EPI simulation and reconstruction
 
@@ -141,6 +181,31 @@ The right-hand panel shows measured phase minus fitted phase. The fit describes 
 The ADC samples are uniformly spaced in time, but the k-space spacing varies during the readout gradient ramps. We use the original trajectory coordinates to interpolate the complex imaging samples to a uniform Cartesian $k_x$ grid before the Fourier transform.
 
 The reconstruction script uses compact **Kaiser–Bessel radial-basis interpolation**. It solves for coefficients at the irregular sample positions and evaluates the interpolant at Cartesian targets. We normalise it to reproduce a constant signal and avoid extrapolation outside the measured support.
+
+#### Kaiser–Bessel versus full-sinc interpolation
+
+The Day 2 reconstruction and both automated pipeline modes support `kaiser` (the default) and `sinc`. Kaiser–Bessel uses a compact radial-basis kernel. The full-sinc option fits a dense nonuniform sinc kernel using all readout samples and a truncated-SVD pseudoinverse (`rcond=1e-6`) to control the ill-conditioning caused by nonuniform sampling. Both interpolate the complex signal, normalise the response to a constant and set values outside the acquired support to zero. This is a finite-data regularised sinc-kernel interpolation, not an ideal infinite-data reconstruction or a NUFFT; the cutoff can affect the result.
+
+The comparison reconstructs the **same original flow-only** raw files at b = 0 and 500 s/mm², slice 2, with 24 POCS iterations and no navigator phase correction. Each row uses a common display scale based on the Kaiser–Bessel image. The third column is the absolute magnitude difference on that same scale.
+
+![Kaiser–Bessel and full-sinc reconstructions and their absolute difference](pipeline/figures/15_interpolation_comparison.png)
+
+The magnitude difference relative to the Kaiser–Bessel image's L2 norm is **6.97% at b = 0** and **5.53% at b = 500**. These values measure the difference between the reconstructions; without a reference they do not establish which is more accurate. The sinc result depends on the pseudoinverse cutoff and the finite set of measured samples.
+
+For the Day 2 script, set `REGRID_METHOD=sinc` (or `kaiser`) before running `day2/simulation/ReconstructionSimulatedData.py`; the navigator fit still uses its preliminary linear interpolation. To reproduce the figure and its JSON metrics, run:
+
+```bash
+python day2/simulation/compare_interpolation.py --output /tmp/interpolation-comparison
+```
+
+For the automated pipelines, select the method with `--interpolation`:
+
+```bash
+bash run_pipeline.sh --mode simulate --interpolation sinc --output /tmp/sinc-simulation
+bash run_pipeline.sh --mode replay --interpolation sinc --output-dir /tmp/sinc-replay
+```
+
+Simulation mode uses POCS; replay mode retains its zero-filled reconstruction. The selected method is recorded in the simulated `images.npz` or replay `metrics.json`.
 
 #### Partial Fourier reconstruction with POCS
 
@@ -271,7 +336,7 @@ The example uses b=0 plus three selected b-values, one direction, a single slice
 
 ### 3. Simulate and reconstruct
 
-KomaMRI simulates each compiled sequence on the organiser IVS + outer phantom; the example retains the IVS flow motion. Each raw ISMRMRD file is reconstructed by direct Kaiser–Bessel interpolation followed by POCS partial-Fourier reconstruction. Panels use a common display scale. The run does not simulate a hardware delay or apply navigator correction.
+KomaMRI simulates each compiled sequence on the organiser IVS + outer phantom; the example retains the IVS flow motion. Each raw ISMRMRD file is reconstructed with the selected interpolation followed by POCS partial-Fourier reconstruction. Panels use a common display scale. The run does not simulate a hardware delay or apply navigator correction.
 
 ![Example reconstructed b=0 and highest-b images](pipeline/figures/03_reconstruction.png)
 
@@ -317,7 +382,7 @@ The diagnostic PNG is `03_raw/phantom.png`. The default phantom has no added fat
 
 ### Raw samples, regridding and partial Fourier
 
-The figure below uses the highest-b raw acquisition and excludes navigator lines. It displays the acquired imaging trajectories, kx coordinates in one central-ky readout, and the raw signal magnitude along that readout. During readout ramps, kx positions are not equally spaced even though ADC sampling is uniform in time. The lower-right panel compares the real part of the original samples with the real part after the same Kaiser–Bessel interpolation used by the reconstruction. The reconstruction interpolates the complex signal; the real part is plotted for readability.
+The figure below uses the highest-b raw acquisition and excludes navigator lines. It displays the acquired imaging trajectories, kx coordinates in one central-ky readout, and the raw signal magnitude along that readout. During readout ramps, kx positions are not equally spaced even though ADC sampling is uniform in time. The lower-right panel compares the real part of the original samples with the real part after the same selected interpolation used by the reconstruction. The reconstruction interpolates the complex signal; the real part is plotted for readability.
 
 ![Raw trajectories, sampling and interpolation](pipeline/figures/09_raw_regridding.png)
 
@@ -346,47 +411,6 @@ The mask is made in 2D from the b=0 image. The four panels show the original mag
 ![Signal-mask intermediate steps](pipeline/figures/13_mask_steps.png)
 
 The diagnostic PNG is `05_analysis/mask_steps.png`. As shown in the overview above, the run records mean magnitude by encoding and flags only nonfinite or zero images. This signal mask may include multiple tissues, and passing those basic checks does not establish placenta segmentation accuracy or the absence of motion artifacts.
-
-
-## 5. Comparing fat-suppression preparations
-
-We repeated the KomaMRI raw-data simulation using **no preparation, CHESS, SPIR, SPAIR and STIR**. The existing IVS and outer phantom spins have zero off-resonance, so for a controlled fat-suppression test we added a synthetic layer up to 4 mm outside their projected boundary. This is an illustrative geometric layer, not an anatomical maternal-fat segmentation. The original phantom and the boundary-fat phantom were each simulated with all five methods, producing ten raw datasets.
-
-![Original phantom outline and synthetic fat layer](day2/simulation/fat_suppression_study/phantom_interface_geometry.png)
-
-The experiment uses 1.5 T, a single slice, b=0, TE = 47 ms and TR = 8 s. The SPIR, SPAIR and STIR inversion time is 243 ms (inversion center to imaging-excitation center), chosen for the synthetic fat T1 of 350 ms. Fat has a single −220.33 Hz resonance and 32 samples through the slice; motion and noise are absent and B0/B1 are spatially uniform. These assumptions make this a **demonstration**, not a clinical comparison.
-
-![Simulated EPI magnitude images for all fat-suppression methods](day2/simulation/fat_suppression_study/all_methods_reconstruction.png)
-
-All image panels use the same display window. The added boundary signal is displaced by EPI chemical shift, so it does not appear at exactly the physical boundary. Images were reconstructed with the same Kaiser–Bessel radial-basis interpolation and 24 POCS iterations.
-
-To measure the added fat, we subtract the original-phantom **complex zero-filled image** from the boundary-fat image for each method, before POCS and magnitude calculation. The table gives its L2 norm relative to the no-preparation result. The final column is the original phantom's complex-image norm relative to no preparation. Neither column is SNR or an ROI mean.
-
-| Preparation | Pulse / expected selectivity | Fat signal ratio | Original-phantom signal ratio |
-|---|---|---:|---:|
-| None | No fat preparation | 1.000 | 1.000 |
-| CHESS | Fat-frequency Gaussian 90° saturation and spoiler | 0.064 | 0.999 |
-| SPIR | Fat-frequency Gaussian inversion, spoiler and TI | 0.020 | 0.996 |
-| SPAIR | Fat-frequency adiabatic inversion with a frequency sweep, spoiler and TI | 0.085 | 0.991 |
-| STIR | Slice-selective broadband inversion of fat **and water**, spoiler and TI | 0.142 | 0.722 |
-
-These numbers are specific to the selected pulses, TI, T1 values and noiseless phantom; they do **not** establish a clinical ranking. STIR reduces the original phantom signal as well as fat because its inversion is not chemically selective.
-
-![Isolated added-fat component across methods](day2/simulation/fat_suppression_study/all_methods_fat_component.png)
-
-### RF pulse shapes and spectral response
-
-![Actual exported preparation RF waveforms](day2/simulation/fat_suppression_study/fat_methods_rf_profiles.png)
-
-The top row shows each exported RF waveform's real baseband component and amplitude envelope. The bottom row shows its carrier offset, or the SPAIR adiabatic frequency sweep. The STIR pulse also has a slice-select gradient, which is not shown in this RF-only figure.
-
-![Simulated pre-excitation frequency response](day2/simulation/fat_suppression_study/fat_methods_spectral_response.png)
-
-The curves show idealized longitudinal magnetization immediately before imaging excitation, as a function of spin frequency at the slice center. Orange and blue curves use T1 = 350 and 1510 ms **at every frequency**; the dotted vertical lines mark nominal fat and water. STIR's curve is position dependent because its inversion is slice selective. These curves do not test B0/B1 heterogeneity, a multi-peak fat spectrum, or multislice steady state.
-
-**RF limitation:** the simulated STIR inversion pulse peaks at approximately 15.6 µT, above the 10 µT B1 value listed in KomaMRI's default `Scanner()` hardware limits. The simulation and Pulseq timing check do not establish scanner feasibility. RF peak/SAR, gradients/PNS, preparation profiles and multislice interactions need scanner-specific validation.
-
-The [study folder](day2/simulation/fat_suppression_study/) contains all ten ISMRMRD raw files, exact `.seq` files, complex reconstructions, plots, metrics, and scripts; its [README](day2/simulation/fat_suppression_study/README.md) explains how to reproduce the experiment. It does not modify the original phantom files.
 
 
 ## Integrated pipeline modes and ADC diagnostics
