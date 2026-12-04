@@ -10,7 +10,7 @@ This is Team 8's solution for the MRI TogetherThon. During the week we implement
 - [D.](#d-epi-reconstruction-and-gradient-delay-correction) EPI reconstruction and gradient-delay correction
 - [E.](#e-motion-correction-and-diffusion-modelling) Motion correction and diffusion modelling
 - [F.](#f-real-data-reconstruction-motion-correction-and-qc) Real-data reconstruction, motion correction and QC
-- [G.](#how-to-run-the-pipeline) How to run the pipeline
+- [G.](#g-how-to-run-the-pipeline) How to run the pipeline
 
 ## A. Pulseq diffusion spin-echo EPI sequence
 
