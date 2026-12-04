@@ -64,13 +64,14 @@ def main(
     n_slices: int = 5,
     slice_gap_factor: float = 3,                       # center-to-center distance in units of the slice thickness
     # ---- contrast / timing ----
-    te: float = 47e-3,                                   # [s]
+    te: float | str = 47e-3,                             # [s] or 'min' for this sequence
     tr: float = 8.0,                                     # [s], for all slices together
     n_reps: int = 1,
     b_value: float = 500,                                # [s/mm^2], 0 = no diffusion weighting
     diff_axis: str | tuple[float, float, float] = 'x',   # 'x', 'y', 'z' or a vector, e.g. (1, 1, 0)
     # ---- EPI readout ----
     ramp_sampling: float = 30,                           # [%] of the ADC window on the RO ramps, 0 = flat top only
+    bw_pixel: float = 1920,                              # [Hz/pixel] along readout
     part_fourier: float = 0.75,                          # fraction of PE lines measured, e.g. 0.75 = 6/8
     n_nav: int = 3,                                      # navigator echoes after the excitation, 0 = none
 ):
@@ -301,7 +302,7 @@ def main(
     # EPI uses a HIGH bandwidth, typically ~1000 - 2500 Hz/pixel: short lines -> short echo spacing ->
     # less distortion and T2* blurring. The price: a stronger readout gradient and more noise
     # (SNR ~ 1 / sqrt(BW)).
-    bwPixel = 1920                                       # [Hz/pixel]
+    bwPixel = bw_pixel
     roDur = np.round(1 / bwPixel / rast) * rast          # ADC window per line [s], on the gradient raster
 
     # fov: one value (square) or (fov_x, fov_y)
@@ -755,7 +756,11 @@ def main(
     tRefEchoMin = (dRef - tRef) + dCr + dPre + (nYpre + 0.5) * dRO
     teMin = 2 * max(tExcRefMin, tRefEchoMin)
     print(f'TE min (without diffusion): {teMin * 1e3:.2f} ms')
-    if te < teMin:
+    auto_te = te == 'min'
+    if auto_te:
+        # Round the two TE halves up on the block raster.
+        te = 2 * np.ceil(teMin / (2 * rast) - 1e-9) * rast
+    elif te < teMin:
         raise ValueError(f'TE = {te * 1e3:.1f} ms is too short, minimum is {teMin * 1e3:.2f} ms')
 
 
@@ -815,7 +820,7 @@ def main(
     def diffTiming(teX):
         gap1 = teX / 2 - tExcRefMin
         gap2 = teX / 2 - tRefEchoMin
-        dDiff = np.floor(min(gap1, gap2) / rast) * rast
+        dDiff = np.floor(min(gap1, gap2) / rast + 1e-9) * rast
         flatDiff = dDiff - 2 * riseDiff
         bigDelta = gap1 + 2 * dCr + dRef
         return dDiff, flatDiff, bigDelta
@@ -835,16 +840,22 @@ def main(
         dDiff, flatDiff, bigDelta = diffTiming(te)
         bMax = bValue(gDiffMax, riseDiff, flatDiff, bigDelta) if flatDiff >= 0 else 0
         if bMax < b_value:
-            teNeed = te
+            step = 2 * rast if auto_te else 1e-4
+            steps = 0
             while True:
-                teNeed += 1e-4
+                steps += 1
+                teNeed = te + step * steps
                 _, fD, bD = diffTiming(teNeed)
                 if fD >= 0 and bValue(gDiffMax, riseDiff, fD, bD) >= b_value:
                     break
-            raise ValueError(
-                f'b = {b_value} s/mm^2 not reachable at TE = {te * 1e3:.1f} ms '
-                f'(max {bMax:.0f} s/mm^2), minimum TE is {teNeed * 1e3:.1f} ms'
-            )
+            if not auto_te:
+                raise ValueError(
+                    f'b = {b_value} s/mm^2 not reachable at TE = {te * 1e3:.1f} ms '
+                    f'(max {bMax:.0f} s/mm^2), minimum TE is {teNeed * 1e3:.1f} ms'
+                )
+            te = round(teNeed / (2 * rast)) * (2 * rast)
+            dDiff, flatDiff, bigDelta = diffTiming(te)
+            bMax = bValue(gDiffMax, riseDiff, flatDiff, bigDelta)
         gDiff = gDiffMax * np.sqrt(b_value / bMax)
         # one trapezoid per axis (component of diffDir), all with the same timing -> one block
         for ch, n in zip('xyz', diffDir):
@@ -1056,6 +1067,7 @@ def main(
     seq.set_definition(key='NyBeforeCenter', value=nYpre)               # lines before ky = 0
     seq.set_definition(key='RampSampling', value=ramp_sampling)         # [%] of the ADC window on the RO ramps
     seq.set_definition(key='ROduration', value=roDur)
+    seq.set_definition(key='EchoSpacing', value=dRO)
     seq.set_definition(key='NavigatorLines', value=nNav)                # ky = 0 lines after the excitation, label NAV
     # diffusion
     seq.set_definition(key='BValue', value=b_value)                     # [s/mm^2]

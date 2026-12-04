@@ -22,51 +22,17 @@
 
 # %%
 from pathlib import Path
-import h5py, numpy as np, matplotlib.pyplot as plt
-import xml.etree.ElementTree as ET
-from scipy.linalg import cho_factor, cho_solve
+import matplotlib.pyplot as plt
+import numpy as np
+
+from phantom_reconstruction import (
+    NAV_FLAG, data_and_trajectory, ifft2c, load_mrd, reconstruct, signal_only, validate_pair,
+)
 
 DATA = Path('/home/mri/team/day2/simulation')  # workshop Docker paths
 OUT = Path('/tmp/simple_delay_recon')          # set to a mounted folder to persist outputs
 OUT.mkdir(parents=True, exist_ok=True)
 SLICE = 2  # choose a slice label 0–4
-NAV_FLAG = 1 << 22
-
-# Files 1 and 2 correspond to b=500 and b=0 in the simulation notebook.
-def load_mrd(path):
-    with h5py.File(path) as f:
-        records=f['dataset/data'][:]
-        header=ET.fromstring(f['dataset/xml'][0])
-    ns={'m':'http://www.ismrm.org/ISMRMRD'}
-    def read(tag): return float(header.find('.//m:encoding/m:encodedSpace/'+tag,ns).text)
-    params={e.find('m:name',ns).text: float(e.find('m:value',ns).text)
-            for e in header.findall('.//m:userParameterDouble',ns)}
-    geometry=(int(read('m:matrixSize/m:x')),int(read('m:matrixSize/m:y')),
-              read('m:fieldOfView_mm/m:x')/1000,read('m:fieldOfView_mm/m:y')/1000)
-    return records,geometry,np.array([params['KomaTrajectoryScaleX'],params['KomaTrajectoryScaleY'],params['KomaTrajectoryScaleZ']])
-
-def data_and_trajectory(rec,scale):
-    h=rec['head']; n=int(h['number_of_samples']); d=int(h['trajectory_dimensions'])
-    if int(h['active_channels']) != 1 or d != 3: raise ValueError('Expected one channel and three trajectory coordinates')
-    values=rec['data'].reshape(n,2); signal=values[:,0]+1j*values[:,1]
-    return signal,rec['traj'].reshape(n,d)*scale
-
-def signal_only(rec):
-    h=rec['head']; n=int(h['number_of_samples'])
-    if int(h['active_channels'])!=1: raise ValueError('Expected one channel')
-    values=rec['data'].reshape(n,2)
-    return values[:,0]+1j*values[:,1]
-
-def validate_pair(original,delayed):
-    a,geo,_=original; b,geo2,_=delayed
-    if geo != geo2 or len(a) != len(b): raise ValueError('Geometry or acquisition count differs')
-    for i,(u,v) in enumerate(zip(a,b)):
-        h,g=u['head'],v['head']
-        for key in ('idx','flags','number_of_samples','active_channels','trajectory_dimensions','sample_time_us'):
-            if not np.array_equal(h[key],g[key]): raise ValueError(f'Acquisition {i} differs: {key}')
-    print(f'Validated {len(a)} paired acquisitions; geometry, labels and flags match.')
-
-
 
 # %% [markdown]
 # Fit the baseline navigators
@@ -117,61 +83,6 @@ print(f'Navigator fit (applied to imaging): slope={slope:.5f} rad/FOV; offset={o
 # The same original trajectory and common supported kx region are used for each reconstruction. Compact Kaiser–Bessel radial-basis interpolation maps the nonuniform native readout samples to a Cartesian kx grid. The fitted phase is then applied symmetrically to the two readout polarities in readout image space. No delayed-trajectory values are read or used.
 
 # %%
-def ifft2c(k):
-    return np.fft.fftshift(np.fft.ifft2(np.fft.ifftshift(k),norm='ortho'))
-
-def kaiser_bessel(u,width=4.0,beta=8.6):
-    # Compact radial basis kernel in units of Cartesian k-space grid spacing.
-    z=2*np.abs(u)/width; out=np.zeros_like(z,dtype=float); inside=z<1
-    out[inside]=np.i0(beta*np.sqrt(1-z[inside]**2))/np.i0(beta)
-    return out
-
-_interpolation_cache={}
-def kb_interpolate(x,signal,grid,dx):
-    # x must be increasing. K c = signal; interpolation is K(target, x) c.
-    # A tiny relative ridge protects against near-coincident sampling locations.
-    key=(np.round(x/dx,5).tobytes(),np.round(grid/dx,5).tobytes())
-    if key not in _interpolation_cache:
-        native=x/dx; targets=grid/dx
-        matrix=kaiser_bessel(native[:,None]-native[None,:])
-        matrix.flat[::len(x)+1] += 1e-10
-        fact=cho_factor(matrix,lower=True,check_finite=True)
-        eval_matrix=kaiser_bessel(targets[:,None]-native[None,:])
-        norm=eval_matrix@cho_solve(fact,np.ones(len(x)))
-        valid=(grid>=x[0]) & (grid<=x[-1]) & (np.abs(norm)>1e-8)
-        _interpolation_cache[key]=(fact,eval_matrix,norm,valid)
-    fact,eval_matrix,norm,valid=_interpolation_cache[key]
-    out=np.zeros(len(grid),complex)
-    out[valid]=(eval_matrix[valid]@cho_solve(fact,signal))/norm[valid]
-    return out
-
-def ifft1c(x): return np.fft.fftshift(np.fft.ifft(np.fft.ifftshift(x),norm='ortho'))
-def fft1c(x): return np.fft.fftshift(np.fft.fft(np.fft.ifftshift(x),norm='ortho'))
-
-def reconstruct(original,delayed,slice_id,signal_mode='delayed',apply_correction=False):
-    orig,geometry,scale=original; delayed_records=delayed[0]
-    nx,ny,fx,fy=geometry; grid=(np.arange(nx)-nx//2)/fx
-    xx=(np.arange(nx)-nx//2)/nx
-    k=np.zeros((nx,ny),complex); mask=np.zeros(ny,bool)
-    for old,new in zip(orig,delayed_records):
-        h=old['head']
-        if int(h['idx']['slice'])!=slice_id or int(h['flags']) & NAV_FLAG: continue
-        s0,t0=data_and_trajectory(old,scale)
-        signal=s0 if signal_mode=='original' else signal_only(new)
-        tx=t0[:,0]; polarity=1 if tx[-1]>tx[0] else -1
-        row=int(np.rint(np.mean(t0[:,1])*fy))+ny//2
-        if not (0<=row<ny) or mask[row]: raise ValueError(f'Unexpected/duplicate ky row {row}')
-        order=np.argsort(tx); x=tx[order]
-        if np.any(np.diff(x)<=0): raise ValueError('Nonmonotonic kx')
-        line=kb_interpolate(x,signal[order],grid,1/fx)
-        if apply_correction:
-            line=fft1c(ifft1c(line)*np.exp(-0.5j*polarity*(slope*xx+offset)))
-        k[:,row]=line; mask[row]=True
-    if not mask.any(): raise ValueError('No imaging echoes in this slice')
-    return k,ifft2c(k),mask
-
-
-
 # %% [markdown]
 # Zero-filled and POCS images
 # POCS estimates image phase independently from the central symmetric ky band in each volume. Each iteration restores the acquired complex samples. POCS addresses partial Fourier; the navigator fit supplies the even–odd phase correction.
@@ -200,9 +111,9 @@ for r,(index,b) in enumerate(((2,0),(1,500))):
     original=load_mrd(DATA/f'raw_{index}_flowonly.mrd')
     delayed=load_mrd(DATA/'delayed'/f'raw_{index}_flowonly.mrd')
     validate_pair(original,delayed)
-    kr,ref,mask=reconstruct(original,delayed,SLICE,'original',False)
-    ku,unc,mask_u=reconstruct(original,delayed,SLICE,'delayed',False)
-    kc,cor,mask_c=reconstruct(original,delayed,SLICE,'delayed',True)
+    kr,ref,mask=reconstruct(original,delayed,SLICE,'original')
+    ku,unc,mask_u=reconstruct(original,delayed,SLICE,'delayed')
+    kc,cor,mask_c=reconstruct(original,delayed,SLICE,'delayed',phase_correction=(slope, offset))
     assert np.array_equal(mask,mask_u) and np.array_equal(mask,mask_c)
     p_unc=pocs(ku,mask); p_cor=pocs(kc,mask)
     vmax=np.percentile(np.abs(ref),99.5)
@@ -244,8 +155,8 @@ nominal500 = load_mrd(DATA/'raw_1_flowonly.mrd') # b=500
 if nominal0[1] != nominal500[1]:
     raise ValueError('b=0 and b=500 geometries differ')
 # Pass each dataset as both arguments: use only its own original samples and nominal trajectory.
-k0, zero0, mask0 = reconstruct(nominal0, nominal0, SLICE, signal_mode='original', apply_correction=False)
-k500, zero500, mask500 = reconstruct(nominal500, nominal500, SLICE, signal_mode='original', apply_correction=False)
+k0, zero0, mask0 = reconstruct(nominal0, nominal0, SLICE, signal_mode='original')
+k500, zero500, mask500 = reconstruct(nominal500, nominal500, SLICE, signal_mode='original')
 if not np.array_equal(mask0,mask500):
     raise ValueError('The two acquisitions have different ky sampling')
 im0 = pocs(k0,mask0) if USE_POCS else zero0
