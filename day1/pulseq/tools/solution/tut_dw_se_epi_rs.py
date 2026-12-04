@@ -69,6 +69,23 @@ def main(
     n_reps: int = 1,
     b_value: float = 500,                                # [s/mm^2], 0 = no diffusion weighting
     diff_axis: str | tuple[float, float, float] = 'x',   # 'x', 'y', 'z' or a vector, e.g. (1, 1, 0)
+    fat_suppression: bool = False,                        # spectral fat-saturation pulse before each excitation
+    field_strength_t: float = 1.5,                        # [T], used only for fat resonance frequency
+    fat_pulse_duration: float = 0.012,                    # [s]
+    fat_time_bandwidth: float = 2.0,                      # Gaussian pulse time-bandwidth product
+    fat_flip_angle_deg: float = 90.0,
+    fat_chemical_shift_ppm: float = -3.45,                # fat relative to water [ppm]
+    fat_spoiler_cycles: float = 4.0,                      # phase cycles across one slice thickness
+    fat_suppression_method: str | None = None,            # none, chess, spir, spair, stir
+    fat_inversion_time: float = 0.243,                    # [s], inversion-center to excitation-center
+    spir_flip_angle_deg: float = 180.0,                    # nonadiabatic spectral inversion
+    spair_pulse_duration: float = 0.030,                   # [s], spectrally selective adiabatic inversion
+    spair_beta: float = 200.0,                             # [1/s], hyperbolic secant AM parameter
+    spair_mu: float = 1.5,                                 # hyperbolic secant FM sweep parameter
+    spair_adiabaticity: float = 4.0,
+    stir_pulse_duration: float = 0.006,                    # [s], slice-selective inversion
+    stir_slice_factor: float = 2.0,                        # inversion thickness / imaging thickness
+    stir_time_bandwidth: float = 8.0,                      # broader slice inversion profile
     # ---- EPI readout ----
     ramp_sampling: float = 30,                           # [%] of the ADC window on the RO ramps, 0 = flat top only
     bw_pixel: float = 1920,                              # [Hz/pixel] along readout
@@ -102,6 +119,69 @@ def main(
     )
     seq = pp.Sequence(system)
     rast = system.grad_raster_time          # 10 us
+
+    # Preparation type. Preserve the previous boolean API: True means CHESS
+    # when a method is not explicitly supplied.
+    method = (fat_suppression_method or ('chess' if fat_suppression else 'none')).lower()
+    if method not in ('none', 'chess', 'spir', 'spair', 'stir'):
+        raise ValueError('fat_suppression_method must be none, chess, spir, spair or stir')
+    rf_fat = fat_spoiler = gz_inversion = None
+    dFat = 0.0
+    fat_delay = 0.0
+    water_response = None
+    fat_offset_hz = system.gamma * field_strength_t * fat_chemical_shift_ppm * 1e-6
+    if method != 'none':
+        if field_strength_t <= 0 or slice_thickness <= 0 or fat_spoiler_cycles <= 0:
+            raise ValueError('Field strength, slice thickness and spoiler strength must be positive')
+        if method in ('chess', 'spir'):
+            if fat_pulse_duration <= 0 or fat_time_bandwidth <= 0:
+                raise ValueError('Spectral pulse duration and time-bandwidth must be positive')
+            flip = fat_flip_angle_deg if method == 'chess' else spir_flip_angle_deg
+            if not 0 < flip <= 180:
+                raise ValueError('Spectral pulse flip angle must be in (0, 180] degrees')
+            rf_fat = pp.make_gauss_pulse(
+                flip_angle=np.deg2rad(flip), duration=fat_pulse_duration,
+                time_bw_product=fat_time_bandwidth, freq_offset=fat_offset_hz,
+                system=system, use='saturation' if method == 'chess' else 'inversion')
+            # Small-tip estimate; inversion-response accuracy requires Bloch simulation.
+            water_response = float(abs(np.sum(rf_fat.signal * np.exp(
+                2j * np.pi * fat_offset_hz * rf_fat.t))) / np.sum(np.abs(rf_fat.signal)))
+            if water_response > 0.2:
+                import warnings
+                warnings.warn(f'{method.upper()} pulse has small-tip water response {water_response:.2f}; '
+                              'adjust the pulse and validate its Bloch response.', stacklevel=2)
+        elif method == 'spair':
+            if min(spair_pulse_duration, spair_beta, spair_mu, spair_adiabaticity) <= 0:
+                raise ValueError('SPAIR pulse parameters must be positive')
+            rf_fat = pp.make_adiabatic_pulse(
+                pulse_type='hypsec', duration=spair_pulse_duration, beta=spair_beta,
+                mu=spair_mu, adiabaticity=spair_adiabaticity, freq_offset=fat_offset_hz,
+                system=system, use='inversion')
+            # Approximate sweep width is mu*beta/pi, not a full excitation profile.
+            if abs(fat_offset_hz) <= spair_mu * spair_beta / np.pi:
+                import warnings
+                warnings.warn('SPAIR sweep approaches the water frequency; '
+                              'validate fat and water Bloch profiles at the selected field.', stacklevel=2)
+        else:  # STIR: slice-selective but non-spectral inversion of fat and water.
+            if stir_pulse_duration <= 0 or stir_time_bandwidth <= 0 or stir_slice_factor < 1:
+                raise ValueError('STIR duration must be positive and slice factor >= 1')
+            rf_fat, gz_inversion, _ = pp.make_sinc_pulse(
+                flip_angle=np.pi, duration=stir_pulse_duration,
+                slice_thickness=stir_slice_factor*slice_thickness,
+                time_bw_product=stir_time_bandwidth, apodization=0.5, return_gz=True,
+                system=system, use='inversion')
+        fat_spoiler = pp.make_trapezoid(
+            channel='z', area=fat_spoiler_cycles / slice_thickness, system=system)
+        dFat = pp.calc_duration(rf_fat, gz_inversion) if gz_inversion is not None else pp.calc_duration(rf_fat)
+        dFat += pp.calc_duration(fat_spoiler)
+        if method == 'stir' and n_slices > 1 and stir_slice_factor >= slice_gap_factor:
+            import warnings
+            warnings.warn('STIR inversion slabs overlap adjacent slices; '
+                          'validate cross-slice saturation and steady state.', stacklevel=2)
+        if method in ('spir', 'spair') and n_slices > 1:
+            import warnings
+            warnings.warn('Spectral inversion is non-slice-selective and is repeated per slice; '
+                          'validate cross-slice saturation and steady state for this multislice protocol.', stacklevel=2)
 
     # pypulseq in one picture: EVENTS and BLOCKS
     #     A sequence is a list of blocks, played one after the other without gaps.
@@ -752,6 +832,18 @@ def main(
     tExc = rfexc.delay + pp.calc_rf_center(rfexc)[0]
     tRef = rfref.delay + pp.calc_rf_center(rfref)[0]
 
+    if method in ('spir', 'spair', 'stir'):
+        if fat_inversion_time <= 0:
+            raise ValueError('Inversion time must be positive')
+        inv_center = rf_fat.delay + pp.calc_rf_center(rf_fat)[0]
+        wait = fat_inversion_time - (dFat - inv_center) - tExc
+        fat_delay = round(wait / rast) * rast
+        if fat_delay < 0:
+            raise ValueError(f'Inversion time {fat_inversion_time*1e3:.2f} ms is too short for the preparation')
+        dFat += fat_delay
+        actual_ti = dFat - inv_center + tExc
+        print(f'{method.upper()}: inversion-center to excitation-center TI = {actual_ti*1e3:.3f} ms')
+
     tExcRefMin = (dExc - tExc) + dGzr + dNav + dCr + tRef
     tRefEchoMin = (dRef - tRef) + dCr + dPre + (nYpre + 0.5) * dRO
     teMin = 2 * max(tExcRefMin, tRefEchoMin)
@@ -794,8 +886,13 @@ def main(
     #     b = (2 pi G)^2 * [ delta^2 (Delta - delta/3) + e^3/30 - delta e^2/6 ]       [s/m^2], * 1e-6 -> s/mm^2
     #
     # direction: 'x' / 'y' / 'z' or a vector (x = RO, y = PE, z = slice), normalised to length 1
-    diffDir = {'x': (1, 0, 0), 'y': (0, 1, 0), 'z': (0, 0, 1)}.get(diff_axis, diff_axis)
-    diffDir = np.asarray(diffDir, dtype=float)
+    if isinstance(diff_axis, str):
+        if diff_axis not in ('x', 'y', 'z'):
+            raise ValueError('diff_axis must be x, y, z, or a three-element vector')
+        diff_axis = {'x': (1, 0, 0), 'y': (0, 1, 0), 'z': (0, 0, 1)}[diff_axis]
+    diffDir = np.asarray(diff_axis, dtype=float)
+    if diffDir.shape != (3,) or not np.all(np.isfinite(diffDir)) or np.linalg.norm(diffDir) == 0:
+        raise ValueError('diff_axis must be a finite, nonzero three-element vector')
     diffDir = diffDir / np.linalg.norm(diffDir)
 
     # Strongest gradient along diffDir without exceeding max_grad on any axis: the largest component
@@ -883,7 +980,7 @@ def main(
     #       |<---- TR / n_slices --->|
     #
     # The same slice is excited again after exactly TR.
-    dSlice = dExc + dGzr + dNav + 2 * dDiff + delayTE1 + 2 * dCr + dRef + delayTE2 + dPre + nYmeas * dRO
+    dSlice = dFat + dExc + dGzr + dNav + 2 * dDiff + delayTE1 + 2 * dCr + dRef + delayTE2 + dPre + nYmeas * dRO
     if tr < n_slices * dSlice:
         raise ValueError(f'TR = {tr * 1e3:.1f} ms is too short for {n_slices} slices, '
                          f'minimum is {n_slices * dSlice * 1e3:.2f} ms')
@@ -942,6 +1039,19 @@ def main(
             rfexc.phase_offset = phaseExc0 - 2 * np.pi * rfexc.freq_offset * tCenterExc
             rfref.freq_offset = gz_ref.amplitude * slicePos[iSlice]
             rfref.phase_offset = phaseRef0 - 2 * np.pi * rfref.freq_offset * tCenterRef
+
+            # Preparation precedes the excitation and is included in the TR.
+            if method != 'none':
+                if gz_inversion is not None:
+                    # STIR inversion is slice-selective; shift its slab with this slice.
+                    rf_fat.freq_offset = gz_inversion.amplitude * slicePos[iSlice]
+                    rf_fat.phase_offset = -2*np.pi*rf_fat.freq_offset*pp.calc_rf_center(rf_fat)[0]
+                    seq.add_block(rf_fat, gz_inversion)
+                else:
+                    seq.add_block(rf_fat)
+                seq.add_block(fat_spoiler)
+                if fat_delay > 0:
+                    seq.add_block(pp.make_delay(fat_delay))
 
             # --- excitation + slice rephaser ---
             seq.add_block(rfexc, gz_ex)
@@ -1016,6 +1126,7 @@ def main(
     else:
         print('Timing check failed. Error listing follows:')
         [print(e) for e in error_report]
+        raise ValueError('Pulseq timing check failed; sequence was not written')
 
     # test_report: summary (number of blocks, TE/TR estimate, max gradient and slew rate, ...).
     # Note: its TE is the first navigator echo (not the image TE), and its slew rate is the vector norm
@@ -1072,6 +1183,17 @@ def main(
     # diffusion
     seq.set_definition(key='BValue', value=b_value)                     # [s/mm^2]
     seq.set_definition(key='DiffusionDirection', value=list(diffDir))   # x = RO, y = PE, z = slice
+    seq.set_definition(key='FatSuppression', value=int(method != 'none'))
+    seq.set_definition(key='FatSuppressionMethod', value=method)
+    if method != 'none':
+        if method != 'stir':
+            seq.set_definition(key='FatOffsetHz', value=fat_offset_hz)
+            seq.set_definition(key='FatFieldStrengthT', value=field_strength_t)
+        if water_response is not None:
+            seq.set_definition(key='FatWaterResponseRatio', value=water_response)
+        seq.set_definition(key='FatPulseDuration', value=rf_fat.shape_dur)
+        if method in ('spir', 'spair', 'stir'):
+            seq.set_definition(key='InversionTime', value=actual_ti)
 
     if write_seq:
         Path(seq_filename).parent.mkdir(parents=True, exist_ok=True)
